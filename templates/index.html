@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recipe Generator</title>
+  <style>
+    :root { --ink:#1f2933; --muted:#616e7c; --accent:#c2410c; --line:#e4e7eb; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; color:var(--ink); background:#fffaf5; }
+    header { padding:48px 24px 24px; max-width:880px; margin:0 auto; }
+    h1 { margin:0 0 8px; font-size:2.2rem; }
+    p.lead { color:var(--muted); margin:0; }
+    main { max-width:880px; margin:0 auto; padding:24px; }
+    form { background:#fff; border:1px solid var(--line); border-radius:14px; padding:20px; }
+    label { display:block; font-weight:600; margin:14px 0 6px; }
+    textarea, input[type=number] { width:100%; padding:12px; border:1px solid var(--line); border-radius:9px; font:inherit; }
+    .chips { display:flex; flex-wrap:wrap; gap:10px; }
+    .chips label { font-weight:400; display:flex; align-items:center; gap:6px; margin:0; }
+    button { margin-top:18px; background:var(--accent); color:#fff; border:0; padding:12px 20px; border-radius:9px; font:inherit; font-weight:600; cursor:pointer; }
+    #status { margin:18px 0; color:var(--muted); }
+    .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:16px; }
+    .card h3 { margin:0 0 6px; }
+    .meta { color:var(--muted); font-size:.9rem; }
+    .tag { display:inline-block; background:#ffedd5; color:#9a3412; border-radius:999px; padding:2px 10px; font-size:.78rem; margin:4px 4px 0 0; }
+    .missing { color:#9a3412; }
+    ol { padding-left:20px; }
+    pre { white-space:pre-wrap; background:#f8fafc; border-radius:10px; padding:14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Recipe Generator</h1>
+    <p class="lead">Type what you have. Get the recipes you can almost make tonight.</p>
+  </header>
+  <main>
+    <form id="form">
+      <label for="ingredients">Ingredients (comma or newline separated)</label>
+      <textarea id="ingredients" rows="3" placeholder="pasta, tomato, garlic, olive oil"></textarea>
+      <label for="max_time">Max time in minutes (optional)</label>
+      <input id="max_time" type="number" min="5" max="240" placeholder="30">
+      <label>Diet constraints</label>
+      <div class="chips">
+        {% for constraint in constraints %}
+        <label><input type="checkbox" name="constraints" value="{{ constraint }}"> {{ constraint }}</label>
+        {% endfor %}
+      </div>
+      <button type="submit">Find recipes</button>
+    </form>
+    <div id="status"></div>
+    <section id="results"></section>
+  </main>
+  <script>
+    const form = document.getElementById("form");
+    const status = document.getElementById("status");
+    const results = document.getElementById("results");
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const constraints = [...form.querySelectorAll("input[name=constraints]:checked")].map((el) => el.value);
+      const body = {
+        ingredients: document.getElementById("ingredients").value,
+        constraints,
+        max_time: document.getElementById("max_time").value || null
+      };
+      status.textContent = "Matching...";
+      results.innerHTML = "";
+      const response = await fetch("/api/match", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await response.json();
+      if (!response.ok) { status.textContent = data.error; return; }
+      status.textContent = data.count + " recipe(s) found.";
+      for (const recipe of data.matches) {
+        const card = document.createElement("article");
+        card.className = "card";
+        card.innerHTML = "<h3></h3><div class='meta'></div><div class='tags'></div><div class='missing'></div><ol></ol>";
+        card.querySelector("h3").textContent = recipe.name + " - " + recipe.score + "% match";
+        card.querySelector(".meta").textContent = recipe.time_min + " min, serves " + recipe.servings;
+        recipe.tags.forEach((tag) => {
+          const span = document.createElement("span");
+          span.className = "tag";
+          span.textContent = tag;
+          card.querySelector(".tags").appendChild(span);
+        });
+        card.querySelector(".missing").textContent = recipe.missing.length ? "Still need: " + recipe.missing.join(", ") : "You have everything.";
+        recipe.steps.forEach((step) => {
+          const li = document.createElement("li");
+          li.textContent = step;
+          card.querySelector("ol").appendChild(li);
+        });
+        results.appendChild(card);
+      }
+      if (data.ai_suggestion) {
+        const pre = document.createElement("pre");
+        pre.textContent = data.ai_suggestion;
+        results.appendChild(pre);
+      }
+    });
+  </script>
+</body>
+</html>
